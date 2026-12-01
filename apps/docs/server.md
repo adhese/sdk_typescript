@@ -70,6 +70,8 @@ The `fetchAds` function supports both POST and GET request methods:
 | `timeout` | `number` | No | Request timeout in milliseconds |
 | `parameters` | `Record<string, string \| string[]>` | No | Global parameters (POST only) |
 | `requestType` | `'POST' \| 'GET'` | No | Request method (default: `'POST'`) |
+| `url` | `string \| URL` | No | URL of the incoming page request, used to detect [previews](#previews) |
+| `previewHost` | `string` | No | Host to request previews from (default: `https://<account>.preview.adhese.eu`) |
 
 ### Slot Options
 
@@ -150,6 +152,32 @@ if (ads.length === 0) {
   // Render fallback content
 }
 ```
+
+### Previews
+
+Like the client SDK, `fetchAds` can show preview creatives. Because there is no `window` on the server, pass the URL of
+the incoming page request as `url`. When it contains `adhesePreviewCreativeId` parameters, the preview creatives are
+requested and replace the ads of the slots with the same format. Preview ads have `preview: true`.
+
+```typescript
+import { fetchAds } from '@adhese/sdk/server';
+
+// e.g. in a Next.js route handler or middleware, or any server with access to the request
+const ads = await fetchAds({
+  account: 'demo',
+  location: 'homepage',
+  slots: [{ format: 'leaderboard' }],
+  url: request.url,
+});
+```
+
+When a preview can't be loaded, the slot keeps its regular ad.
+
+::: warning
+Anyone with a preview link can make the server render that preview creative. If your pages are cached (CDN, ISR, a
+page cache, …), include the query string in the cache key or don't cache responses that contain previews, otherwise
+the preview is served to every visitor.
+:::
 
 ## Hydration Patterns
 

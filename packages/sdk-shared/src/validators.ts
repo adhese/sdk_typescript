@@ -65,12 +65,10 @@ export const isJson = pipe(
 export const isHtmlString = pipe(
   string(),
   transform((value: string, context) => {
-    const htmlParser = new DOMParser();
-
     try {
-      const html = htmlParser.parseFromString(value, 'text/html');
+      const tagStart = value.search(/<[a-z]/i);
 
-      if (html.body?.children.length === 0 && !/<[a-z][\s\S]*>/i.test(value))
+      if (tagStart === -1 || !value.includes('>', tagStart + 2))
         throw new Error('Invalid HTML');
 
       return value;

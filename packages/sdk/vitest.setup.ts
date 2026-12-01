@@ -32,16 +32,18 @@ afterAll(() => {
   mockServer.close();
 });
 
-const mediaQueryMock = new MatchMediaMock();
+if (typeof window !== 'undefined') {
+  const mediaQueryMock = new MatchMediaMock();
 
-beforeEach(() => {
-  mediaQueryMock.useMediaQuery('(max-width: 1025px)');
-});
+  beforeEach(() => {
+    mediaQueryMock.useMediaQuery('(max-width: 1025px)');
+  });
 
-afterEach(() => {
-  mediaQueryMock.clear();
-});
+  afterEach(() => {
+    mediaQueryMock.clear();
+  });
 
-afterAll(() => {
-  mediaQueryMock.destroy();
-});
+  afterAll(() => {
+    mediaQueryMock.destroy();
+  });
+}
