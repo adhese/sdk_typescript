@@ -32,7 +32,6 @@ afterAll(() => {
   mockServer.close();
 });
 
-// Tests for server code run in the `node` environment, which has no `window` to mock `matchMedia` on.
 if (typeof window !== 'undefined') {
   const mediaQueryMock = new MatchMediaMock();
 

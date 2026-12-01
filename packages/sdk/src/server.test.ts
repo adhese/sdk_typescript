@@ -1,5 +1,4 @@
 // @vitest-environment node
-// `fetchAds` runs on the server, so make sure it doesn't rely on browser APIs like `window` or `DOMParser`.
 import { mockServer } from 'server-mocking';
 import { describe, expect, it } from 'vitest';
 import { fetchAds } from './server';
