@@ -1,5 +1,6 @@
 // @vitest-environment node
 // `fetchAds` runs on the server, so make sure it doesn't rely on browser APIs like `window` or `DOMParser`.
+import { mockServer } from 'server-mocking';
 import { describe, expect, it } from 'vitest';
 import { fetchAds } from './server';
 
@@ -58,6 +59,25 @@ describe('fetchAds', () => {
 
     expect(ads).toHaveLength(2);
     expect(ads.every(ad => !ad.preview)).toBe(true);
+  });
+
+  it('should request each preview once and at most 10 previews', async () => {
+    const requestedPreviewIds: Array<string | null> = [];
+    function recordPreviewRequest({ request }: { request: Request }): void {
+      const requestUrl = new URL(request.url);
+      if (requestUrl.pathname.endsWith('/creatives/preview/json/tag.do'))
+        requestedPreviewIds.push(requestUrl.searchParams.get('id'));
+    }
+    const previewIds = ['foo-bar', 'foo-bar', ...Array.from({ length: 20 }, (_, index) => `preview-${index}`)];
+    const url = new URL('https://foo.com/');
+    for (const previewId of previewIds)
+      url.searchParams.append('adhesePreviewCreativeId', previewId);
+
+    mockServer.events.on('request:start', recordPreviewRequest);
+    await fetchAds({ ...baseOptions, url });
+    mockServer.events.removeListener('request:start', recordPreviewRequest);
+
+    expect(requestedPreviewIds).toEqual([...new Set(previewIds)].slice(0, 10));
   });
 
   it('should support previews with GET requests', async () => {

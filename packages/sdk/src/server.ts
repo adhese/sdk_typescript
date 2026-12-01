@@ -3,6 +3,8 @@ import { requestPreviews } from './requestAds/requestAds.preview';
 import { type AdheseAd, parseResponse } from './requestAds/requestAds.schema';
 import { parseParameters } from './requestAds/requestAds.utils';
 
+const maximumPreviewRequests = 10;
+
 export type FetchAdsSlot = {
   format: string;
   slot?: string;
@@ -172,7 +174,11 @@ export async function fetchAds(
       options.url
         ? requestPreviews(
             options.previewHost ?? `https://${options.account}.preview.adhese.eu`,
-            { url: options.url, signal },
+            {
+              url: options.url,
+              signal,
+              maxPreviews: maximumPreviewRequests,
+            },
           )
         : [],
     ]);

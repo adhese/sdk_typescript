@@ -8,6 +8,7 @@ export type RequestPreviewsOptions = {
    */
   url?: string | URL;
   signal?: AbortSignal;
+  maxPreviews?: number;
 };
 
 /**
@@ -16,18 +17,17 @@ export type RequestPreviewsOptions = {
  */
 export async function requestPreviews(
   previewHost: string,
-  { url = window.location.href, signal }: RequestPreviewsOptions = {},
+  { url = window.location.href, signal, maxPreviews }: RequestPreviewsOptions = {},
 ): Promise<ReadonlyArray<AdheseAd>> {
-  const previewObjects = getPreviewObjects(url);
+  const previewCreativeIds = [...new Set(getPreviewObjects(url)
+    .filter(previewObject => 'adhesePreviewCreativeId' in previewObject)
+    .map(previewObject => previewObject.adhesePreviewCreativeId))]
+    .slice(0, maxPreviews);
   const [list, parseResponse] = await Promise.all([
-    Promise.allSettled(previewObjects
-      .filter(previewObject => 'adhesePreviewCreativeId' in previewObject)
-      .map(async (previewObject) => {
+    Promise.allSettled(previewCreativeIds
+      .map(async (previewCreativeId) => {
         const endpoint = new URL(`${previewHost}/creatives/preview/json/tag.do`);
-        endpoint.searchParams.set(
-          'id',
-          previewObject.adhesePreviewCreativeId,
-        );
+        endpoint.searchParams.set('id', previewCreativeId);
 
         const response = await fetch(endpoint.href, {
           method: 'GET',
@@ -38,7 +38,7 @@ export async function requestPreviews(
         });
 
         if (!response.ok)
-          return Promise.reject(new Error(`Failed to request preview ad with ID: ${previewObject.adhesePreviewCreativeId}`));
+          return Promise.reject(new Error(`Failed to request preview ad with ID: ${previewCreativeId}`));
 
         return await response.json() as unknown;
       })),
