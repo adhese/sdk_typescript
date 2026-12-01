@@ -123,14 +123,23 @@ function mergePreviews(
   ads: ReadonlyArray<AdheseAd>,
   previews: ReadonlyArray<AdheseAd>,
 ): ReadonlyArray<AdheseAd> {
-  return options.slots.flatMap((slot) => {
-    const slotName = generateName(options.location, slot.format, slot.slot);
-    const ad = ads.find(item => item.slotName === slotName);
+  const previewsBySlotName = new Map(options.slots.flatMap((slot) => {
     const preview = previews.find(item => item.adType === slot.format);
-    const baseAd = preview ?? ad;
 
-    return baseAd ? [{ ...baseAd, slotName }] : [];
+    return preview ? [[generateName(options.location, slot.format, slot.slot), preview] as const] : [];
+  }));
+  const slotNamesWithAd = new Set(ads.map(ad => ad.slotName));
+
+  const adsWithPreviews = ads.map((ad) => {
+    const preview = previewsBySlotName.get(ad.slotName);
+
+    return preview ? { ...preview, slotName: ad.slotName } : ad;
   });
+  const previewsForSlotsWithoutAd = [...previewsBySlotName]
+    .filter(([slotName]) => !slotNamesWithAd.has(slotName))
+    .map(([slotName, preview]) => ({ ...preview, slotName }));
+
+  return [...adsWithPreviews, ...previewsForSlotsWithoutAd];
 }
 
 /**
