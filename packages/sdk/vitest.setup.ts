@@ -32,16 +32,19 @@ afterAll(() => {
   mockServer.close();
 });
 
-const mediaQueryMock = new MatchMediaMock();
+// Tests for server code run in the `node` environment, which has no `window` to mock `matchMedia` on.
+if (typeof window !== 'undefined') {
+  const mediaQueryMock = new MatchMediaMock();
 
-beforeEach(() => {
-  mediaQueryMock.useMediaQuery('(max-width: 1025px)');
-});
+  beforeEach(() => {
+    mediaQueryMock.useMediaQuery('(max-width: 1025px)');
+  });
 
-afterEach(() => {
-  mediaQueryMock.clear();
-});
+  afterEach(() => {
+    mediaQueryMock.clear();
+  });
 
-afterAll(() => {
-  mediaQueryMock.destroy();
-});
+  afterAll(() => {
+    mediaQueryMock.destroy();
+  });
+}
