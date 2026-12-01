@@ -65,10 +65,10 @@ export const isJson = pipe(
 export const isHtmlString = pipe(
   string(),
   transform((value: string, context) => {
-    // A regex instead of `DOMParser`, so ads can also be parsed on the server (`@adhese/sdk/server`) where there is no
-    // DOM. A string without a tag can't contain any elements, so this accepts the same strings.
     try {
-      if (!/<[a-z][\s\S]*>/i.test(value))
+      const tagStart = value.search(/<[a-z]/i);
+
+      if (tagStart === -1 || !value.includes('>', tagStart + 2))
         throw new Error('Invalid HTML');
 
       return value;
