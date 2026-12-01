@@ -1,5 +1,14 @@
 # @adhese/sdk-react
 
+## 1.14.0
+
+### Patch Changes
+
+- Updated dependencies [3b3c6ce]
+- Updated dependencies [3b3c6ce]
+  - @adhese/sdk-shared@1.6.1
+  - @adhese/sdk@1.14.0
+
 ## 1.13.2
 
 ### Patch Changes

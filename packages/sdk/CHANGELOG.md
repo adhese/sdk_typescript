@@ -1,5 +1,21 @@
 # @adhese/sdk
 
+## 1.14.0
+
+### Minor Changes
+
+- 3b3c6ce: Support previews in `fetchAds` from `@adhese/sdk/server`.
+  
+  Pass the URL of the incoming page request as the new `url` option. When it contains `adhesePreviewCreativeId` parameters, the preview creatives are requested from `https://<account>.preview.adhese.eu` (or the new `previewHost` option) and replace the ads of the slots with the same format, marked with `preview: true`, just like the client SDK does. Without a `url`, `fetchAds` behaves as before.
+
+### Patch Changes
+
+- 3b3c6ce: Fix `fetchAds` from `@adhese/sdk/server` throwing `DOMParser is not defined` on Node when an ad has an HTML `tag` or `body`.
+  
+  The check whether an ad's `tag` or `body` is HTML used the browser-only `DOMParser`. It now uses only the tag check it already did, which accepts the same strings and also works without a DOM.
+- Updated dependencies [3b3c6ce]
+  - @adhese/sdk-shared@1.6.1
+
 ## 1.13.2
 
 ### Patch Changes
