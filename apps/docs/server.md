@@ -173,6 +173,12 @@ const ads = await fetchAds({
 
 When a preview can't be loaded, the slot keeps its regular ad.
 
+::: warning
+Anyone with a preview link can make the server render that preview creative. If your pages are cached (CDN, ISR, a
+page cache, …), include the query string in the cache key or don't cache responses that contain previews, otherwise
+the preview is served to every visitor.
+:::
+
 ## Hydration Patterns
 
 ### Server Fetch + Client Render
