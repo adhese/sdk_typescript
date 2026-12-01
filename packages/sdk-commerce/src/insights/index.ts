@@ -11,9 +11,10 @@ const contextTimeoutMs = 1000;
 
 type Bridge = {
   /**
-   * Called by the module's customer-data bridge with the shopper's private context; only `mi` is used here.
+   * Called by the module's customer-data bridge with the shopper's private context: `mi`, the cart SKUs and the
+   * customer group.
    */
-  update(context: { mi?: unknown }): void;
+  update(context: { mi?: unknown; cartSkus?: ReadonlyArray<unknown>; customerGroup?: unknown }): void;
   track(event: InsightsEvent, skus?: ReadonlyArray<unknown> | string): void;
 };
 
@@ -42,8 +43,10 @@ export function init(): void {
       return;
 
     const insights = createInsights(config, fetch.bind(window));
-    const known = (window as unknown as { adheseCommerceContext?: { mi?: unknown } }).adheseCommerceContext?.mi ?? config.identity;
+    const initial = (window as unknown as { adheseCommerceContext?: { mi?: unknown; cartSkus?: ReadonlyArray<unknown>; customerGroup?: unknown } }).adheseCommerceContext;
+    const known = initial?.mi ?? config.identity;
     insights.identity = isIdentity(known) ? known : undefined;
+    insights.setContext({ cartSkus: initial?.cartSkus, customerGroup: initial?.customerGroup });
 
     let contextReady: () => void = () => {};
     const ready = new Promise<void>((resolve) => {
@@ -53,6 +56,7 @@ export function init(): void {
       update(context) {
         if (isIdentity(context?.mi))
           insights.identity = context.mi;
+        insights.setContext({ cartSkus: context?.cartSkus, customerGroup: context?.customerGroup });
         contextReady();
       },
       track: insights.track,
@@ -66,7 +70,7 @@ export function init(): void {
         installMagento(config, insights, window);
     }
 
-    // The identity of a logged-in shopper is private data, so it reaches a cached page late: wait briefly for it.
+    // The identity, cart and customer group are private data, so they reach a cached page late: wait briefly for them.
     if (config.expectContext && !insights.identity) {
       await Promise.race([ready, new Promise<void>((resolve) => {
         setTimeout(resolve, contextTimeoutMs);

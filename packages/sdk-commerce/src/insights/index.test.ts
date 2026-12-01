@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { configElementId } from '../shared/config';
 
 const config = { mode: 'insights', account: 'demo', pageType: 'product', sku: 'S1' };
+const device = { dt: 'tablet', br: 'tablet' };
+
+function params(call: ReadonlyArray<unknown>): Record<string, unknown> {
+  return (JSON.parse(String((call[1] as RequestInit).body)) as { parameters: Record<string, unknown> }).parameters;
+}
 
 async function run(overrides: Record<string, unknown> = {}, consent = true): Promise<ReturnType<typeof vi.fn>> {
   vi.resetModules();
@@ -25,8 +30,9 @@ describe('insights tag', () => {
   it('sends exactly one request with targets', async () => {
     const fetchMock = await run();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://ads-demo.adhese.com/json/slac_insights-pixel/ptproduct/sks1/dttablet/brtablet/tlall');
-    expect(fetchMock.mock.calls[0][1]).toEqual({ keepalive: true, credentials: 'omit' });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://ads-demo.adhese.com/json');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', keepalive: true, credentials: 'omit' });
+    expect(params(fetchMock.mock.calls[0])).toEqual({ pt: 'product', sk: 's1', ...device, tl: 'all' });
   });
 
   it('sends nothing without consent', async () => {
@@ -47,10 +53,10 @@ describe('identity', () => {
 
   it('adds a valid identity from the config to the page view, and ignores anything else', async () => {
     const identified = await run({ identity: hash });
-    expect(String(identified.mock.calls[0][0])).toMatch(new RegExp(`/tlall/mi${hash}$`));
+    expect(params(identified.mock.calls[0]).mi).toBe(hash);
 
-    expect(String((await run({ identity: '42' })).mock.calls[0][0])).toMatch(/\/tlall\/mi42$/);
-    expect(String((await run({ identity: 'a@b.com' })).mock.calls[0][0])).not.toContain('/mi');
+    expect(params((await run({ identity: '42' })).mock.calls[0]).mi).toBe('42');
+    expect(params((await run({ identity: 'a@b.com' })).mock.calls[0])).not.toHaveProperty('mi');
   });
 
   it('is withheld when the storefront only has consent for measurement', async () => {
@@ -58,7 +64,7 @@ describe('identity', () => {
     const fetchMock = await run({ identity: hash });
     (window as unknown as { adheseIdentityConsent?: boolean }).adheseIdentityConsent = undefined;
 
-    expect(String(fetchMock.mock.calls[0][0])).not.toContain('/mi');
+    expect(params(fetchMock.mock.calls[0])).not.toHaveProperty('mi');
   });
 
   it('waits for the customer-data bridge when the page is cached', async () => {
@@ -77,12 +83,20 @@ describe('identity', () => {
     });
     expect(fetchMock).not.toHaveBeenCalled();
 
-    (window as unknown as { adheseCommerce: { update(context: unknown): void } }).adheseCommerce.update({ mi: hash, cartSkus: ['A'] });
+    (window as unknown as { adheseCommerce: { update(context: unknown): void } }).adheseCommerce.update({ mi: hash, cartSkus: ['A'], customerGroup: 'General' });
     await new Promise((resolve) => {
       setTimeout(resolve, 20);
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(new RegExp(`/mi${hash}$`));
+    expect(params(fetchMock.mock.calls[0])).toEqual({ pt: 'product', sk: 's1', cs: ['a'], cg: 'general', ...device, tl: 'all', mi: hash });
+  });
+
+  it('takes the cart and the customer group that the platform printed before the tag started', async () => {
+    (window as unknown as { adheseCommerceContext?: unknown }).adheseCommerceContext = { cartSkus: ['A', 'B'] };
+    const fetchMock = await run();
+    (window as unknown as { adheseCommerceContext?: unknown }).adheseCommerceContext = undefined;
+
+    expect(params(fetchMock.mock.calls[0])).toEqual({ pt: 'product', sk: 's1', cs: ['a', 'b'], ...device, tl: 'all' });
   });
 
   it('is sent anonymously when the bridge reports a logged out shopper', async () => {
@@ -102,7 +116,7 @@ describe('identity', () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).not.toContain('/mi');
+    expect(params(fetchMock.mock.calls[0])).not.toHaveProperty('mi');
   });
 });
 
@@ -116,9 +130,9 @@ describe('events', () => {
     (window as unknown as { adheseCommerce: { track(event: string, sku: string): void } }).adheseCommerce.track('add_to_cart', 'A1');
     await tick();
 
-    expect(fetchMock.mock.calls.map(call => String(call[0]))).toEqual([
-      'https://ads-demo.adhese.com/json/slac_insights-pixel/ptproduct/sks1/dttablet/brtablet/tlall',
-      'https://ads-demo.adhese.com/json/slac_insights-pixel/ptproduct/evadd_to_cart/ska1/dttablet/brtablet/tlall',
+    expect(fetchMock.mock.calls.map(call => params(call))).toEqual([
+      { pt: 'product', sk: 's1', ...device, tl: 'all' },
+      { pt: 'product', sk: 'a1', ev: 'add_to_cart', ...device, tl: 'all' },
     ]);
   });
 
@@ -128,7 +142,7 @@ describe('events', () => {
     document.body.insertAdjacentHTML('beforeend', '<button data-role="proceed-to-checkout" id="go-on"></button>');
     document.getElementById('go-on')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await tick();
-    expect(on.mock.calls.map(call => String(call[0])).at(-1)).toBe('https://ads-demo.adhese.com/json/slac_insights-pixel/ptproduct/evbegin_checkout/dttablet/brtablet/tlall');
+    expect(params(on.mock.calls.at(-1) ?? [])).toEqual({ pt: 'product', sk: 's1', ev: 'begin_checkout', ...device, tl: 'all' });
 
     const off = await run({ events: false });
     document.body.insertAdjacentHTML('beforeend', '<button data-role="proceed-to-checkout" id="go-off"></button>');

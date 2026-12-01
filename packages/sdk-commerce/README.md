@@ -5,7 +5,7 @@ shared config, context and consent code:
 
 | Bundle | Mode | What it does | Size |
 | --- | --- | --- | --- |
-| `dist/insights.min.js` | Insights (free tier) | One counted request per page view, per add to cart and per checkout start, for the never-booked `pixel` format on the fixed `ac_insights` location. Optionally identified with a customer identity (`mi`). Nothing is rendered; no cookies, page URL or referrer. No dependencies. | about 3.3 KB gzipped (4 KB budget, CI-checked) |
+| `dist/insights.min.js` | Insights (free tier) | One counted POST per page view, per add to cart and per checkout start, for the never-booked `pixel` format on the fixed `ac_insights` location, each with all the targets (page, cart SKUs, customer group, device, consent). Optionally identified with a customer identity (`mi`). Nothing is rendered; no cookies, page URL or referrer. No dependencies. | about 3.3 KB gzipped (4 KB budget, CI-checked) |
 | `dist/aem.min.js` | Insights for AEM sites | The insights page view for a content site. The page type and category (the page's tags) come from the Adobe Client Data Layer, the identity `mi` from the Web SDK's ECID. No storefront event detectors. No dependencies. | about 2.3 KB gzipped (4 KB budget, CI-checked) |
 | `dist/aem-ads.min.js` | Ads for AEM sites | `@adhese/sdk` with the stack-slots plugin and the display and native slots, targets from the Adobe Client Data Layer, ECID as `mi`. No sponsored products. | about 32 KB gzipped (60 KB ceiling) |
 | `dist/ads.min.js` | Ads | `@adhese/sdk` with the stack-slots and SafeFrame plugins, a context plugin, and renderers for display, native and sponsored products. | about 33 KB gzipped (60 KB ceiling) |
@@ -28,11 +28,11 @@ The Composer module `adhese/module-retail-media` prints the page config the bund
 | `pageType` | both | `home`, `category`, `search`, `product`, `cart`, `cms`; sent as the page-type target |
 | `category`, `searchTerm`, `sku` | both | Targets, only for the page types where they apply (see the targets table) |
 | `location` | ads | Adhese location for this page type (chosen by the module from its settings) |
-| `expectContext` | both | Wait up to 1 s for the customer-data bridge (identity, and in ads mode cart and group) before the first request |
+| `expectContext` | both | Wait up to 1 s for the customer-data bridge (identity, cart SKUs and customer group) before the first request |
 | `identity` | insights | Customer identity for `mi`: a 64-character hex hash (SHA-256/HMAC) or a numeric customer ID, for a platform that prints it into the page for that customer only. Anything else is ignored. On Adobe Commerce it arrives through the bridge instead |
 | `events` | insights | Send add to cart and checkout start events (default `true`) |
 | `platform` | insights | Which detectors count the events: `adobe-commerce` (default), `shopify` or `custom` (none, call `track()` yourself). `shopify` also skips the theme editor |
-| `sponsored` | ads | `{ positions: number[], hideOrganic: boolean, gridSelector: string, tilesUrl?: string }` |
+| `sponsored` | ads | `{ positions: number[], hideOrganic: boolean, gridSelector: string, tilesUrl?: string, requestType?: 'GET' \| 'POST' }`. `requestType` is how the sponsored stack is requested from `/m/stack/sl<slot>`: `GET` (default, targets in the path) or `POST` (JSON body `{ slots: [{ slotname }], parameters }`). Only switch to `POST` once the ad server accepts it on the stack endpoint |
 | `safeFrame`, `debug` | ads | Use the SafeFrame plugin / SDK debug mode |
 | `assumeConsent` | both | Testing only: treat consent as granted without a consent platform |
 | `targetCodes` | both | Override the 2-letter target codes (below) |
@@ -43,8 +43,8 @@ and an invalid element does not fall back to the global. The AEM bundles read th
 
 ## Targets
 
-All targets travel as 2-letter SDK parameters. `mi` and `ev` are agreed with Adhese; the others are **placeholders** until the
-codes exist in the tenant (open item in the plan). Override them with `targetCodes` in the config.
+All targets travel as 2-letter SDK parameters. All the codes below are agreed with Adhese and are part of the default setup of
+a tenant. A tenant that uses different codes can override them with `targetCodes` in the config.
 
 | Signal | Default code | Source | Sent |
 | --- | --- | --- | --- |
@@ -52,8 +52,8 @@ codes exist in the tenant (open item in the plan). Override them with `targetCod
 | Category path | `ct` | config | category and product pages |
 | Search term | `kw` | config | search pages |
 | SKU | `sk` | config | product pages |
-| Cart SKUs | `cs` | customer-data bridge | ads mode |
-| Customer group | `cg` | customer-data bridge | ads mode |
+| Cart SKUs | `cs` | customer-data bridge, or `adheseCommerceContext` | insights and ads mode |
+| Customer group | `cg` | customer-data bridge, or `adheseCommerceContext` | insights and ads mode |
 | Event | `ev` | the tag | insights events: `add_to_cart`, `begin_checkout` |
 | Customer identity | `mi` | config `identity`, or the customer-data bridge (hashed email) | insights and ads mode, **only with consent** and only if enabled |
 | Device | `dt`, `br` | media queries | automatic |
@@ -64,17 +64,38 @@ The SDK lowercases target values and replaces anything but letters, digits and `
 
 ## Insights events
 
+## Insights request
+
+Every Insights request, the page view and each event, is a **POST** to `<host>/json` with a JSON body in the format of the
+SDK's own POST ad request. The slot is the never-booked `pixel` format on the fixed `ac_insights` location, and the
+response is ignored:
+
+```json
+{
+  "slots": [{ "slotname": "ac_insights-pixel" }],
+  "parameters": { "pt": "product", "ct": ["men", "shoes"], "sk": "red_shoe", "cs": ["a1", "b2"], "cg": "general", "dt": "desktop", "br": "desktop", "tl": "all", "mi": "…" }
+}
+```
+
+**Every request carries all the targets there are**, so a request is complete on its own: the page targets (`pt`, `ct`,
+`kw`, `sk`), the cart SKUs (`cs`, 20 at most), the customer group (`cg`), device (`dt`, `br`), the consent parameter and,
+when identity is available and allowed, `mi`. A target without a value is left out. The cart SKUs and the customer group
+come from the platform's private context (the `adheseCommerceContext` global or `window.adheseCommerce.update()`).
+Values are normalised like in every request, and keys that are not 2 characters are dropped. The body is sent with
+`Content-Type: application/json`, `keepalive` and no cookies.
+
+## Insights events
+
 With `events` on (default), the Insights tag sends the same counted request as the page view with an **`ev` target**
 naming the event, so no new format is needed in the tenant:
 
-| Event | `ev` | When | Example |
+| Event | `ev` | When | `sk` in the request |
 | --- | --- | --- | --- |
-| Add to cart | `add_to_cart` | A product was added and the shop confirmed it | `…/slac_insights-pixel/ptproduct/evadd_to_cart/skred_shoe/dtdesktop/brdesktop/tlall` |
-| Checkout started | `begin_checkout` | The shopper clicked a checkout button or link | `…/slac_insights-pixel/ptcart/evbegin_checkout/dtdesktop/brdesktop/tlall` |
+| Add to cart | `add_to_cart` | A product was added and the shop confirmed it | The SKU that was added (the page SKU when the shop does not say) |
+| Checkout started | `begin_checkout` | The shopper clicked a checkout button or link | The page SKU, when the page has one |
 
-Targets: `pt` page type, `sk` the SKU (catalog ID) of the added product (left out when the shop does not say), device
-`dt`/`br`, the consent parameter, and `mi` when identity is available and allowed. Nothing is sent without the consent
-the page view needs. **Quantity and price are not sent**, and changing a quantity in the cart is not counted. A purchase
+An event carries all the targets above. The cart SKUs are those known when the page loaded, so they do not yet include the
+product that was just added. Nothing is sent without the consent the page view needs. **Quantity and price are not sent**, and changing a quantity in the cart is not counted. A purchase
 is not tracked: checkout pages do not carry the tag (on Shopify they cannot run theme code at all).
 One request per added product (a cart add with several line items sends one per SKU, at most 5), invalid SKUs are dropped,
 and a checkout start is counted once per 1.5 seconds (a click and its form submit are one event).
@@ -214,7 +235,7 @@ npm run size -w @adhese/sdk-commerce    # size budgets, and no Node globals in t
 
 After a build, copy `dist/insights.min.js` and `dist/ads.min.js` to the module's `view/frontend/web/js/`.
 
-Open items: the 2-letter target codes, the native schema field list per format, and moving `shared/request.ts` into
+Open items: the native schema field list per format, and moving `shared/request.ts` into
 `@adhese/sdk-shared` so the beacon and the SDK share one URL builder.
 
 ## AEM sites

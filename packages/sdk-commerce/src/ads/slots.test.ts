@@ -133,6 +133,16 @@ describe('sponsored slots', () => {
   ];
   const products = [{ sku: 'B', name: 'B', url: 'https://shop.test/p/b.html' }, { sku: 'A', name: 'A', url: 'https://shop.test/p/a.html' }];
 
+  it('requests the stack with GET unless the config asks for POST', () => {
+    const get = fakeHost();
+    addSponsoredSlot(get.host, slotEl({ 'data-format': 'sponsored_grid' }));
+    expect(get.stacked[0]).not.toHaveProperty('requestType');
+
+    const post = fakeHost();
+    addSponsoredSlot(post.host, slotEl({ 'data-format': 'sponsored_grid' }), { requestType: 'POST' });
+    expect(post.stacked[0]).toMatchObject({ format: 'sponsored_grid', requestType: 'POST' });
+  });
+
   it('requests maxAds, keeps auction order and drops unknown skus', async () => {
     const { host, stacked } = fakeHost();
     addSponsoredSlot(host, slotEl({ 'data-format': 'sponsored_grid', 'data-max-ads': '3' }));

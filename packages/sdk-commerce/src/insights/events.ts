@@ -2,7 +2,7 @@ import type { CommerceConfig } from '../shared/config';
 import { getConsent } from '../shared/consent';
 import { getTargetCodes, getTargets } from '../shared/context';
 import { identityAllowed } from '../shared/identity';
-import { buildAdRequestUrl, deviceParams } from '../shared/request';
+import { buildAdPostRequest, deviceParams } from '../shared/request';
 
 export const insightsLocation = 'ac_insights';
 export const insightsFormat = 'pixel';
@@ -12,6 +12,8 @@ export type InsightsEvent = 'add_to_cart' | 'begin_checkout';
 export const insightsEvents: ReadonlyArray<InsightsEvent> = ['add_to_cart', 'begin_checkout'];
 
 export const maxSkusPerEvent = 5;
+export const maxCartSkus = 20;
+const maxCustomerGroupLength = 100;
 const checkoutDebounceMs = 1500;
 
 /**
@@ -21,11 +23,23 @@ export function isSku(value: unknown): value is string {
   return typeof value === 'string' && value !== '' && value.length <= 255 && !/[\s/?#]/.test(value);
 }
 
+/**
+ * Private shopper context from the platform: the SKUs in the cart (`cs`) and the customer group (`cg`).
+ */
+export type InsightsContext = {
+  cartSkus?: ReadonlyArray<unknown>;
+  customerGroup?: unknown;
+};
+
 export type Insights = {
   /**
    * Customer identity for the `mi` target, set by the platform or the customer-data bridge.
    */
   identity?: string;
+  /**
+   * Cart SKUs and customer group, sent as `cs` and `cg` on every request. Invalid values are dropped.
+   */
+  setContext(context: InsightsContext): void;
   pageView(): Promise<void>;
   /**
    * Count an event on the page view's location and format, told apart by the `ev` target. One request per SKU (at most
@@ -36,12 +50,15 @@ export type Insights = {
 
 /**
  * One counted request per page view, add to cart and checkout start, always on the never-booked `pixel` format of the
- * fixed `ac_insights` location. Nothing is rendered and the response is ignored. No cookies, page URL or referrer.
- * Same consent as the page view: nothing is sent without it. The identity goes along when set and allowed.
+ * fixed `ac_insights` location. It is a POST to `<host>/json` with a JSON body, like the SDK's own POST ad request.
+ * Every request carries all the targets there are: the page targets (page type, category, search term, SKU), the cart
+ * SKUs, the customer group, device, consent and, when set and allowed, the identity. An event adds `ev`, and an add to
+ * cart replaces the page SKU with the SKU that was added. Nothing is rendered and the response is ignored. No cookies,
+ * page URL or referrer. Same consent as the page view: nothing is sent without it.
  */
 export function createInsights(config: CommerceConfig, plainFetch: typeof fetch, win: Window = window): Insights {
   const codes = getTargetCodes(config);
-  const state: { identity?: string } = {};
+  const state: { identity?: string; cartSkus: ReadonlyArray<string>; customerGroup?: string } = { cartSkus: [] };
   let lastCheckout = 0;
 
   async function send(targets: Record<string, ReadonlyArray<string> | string>): Promise<void> {
@@ -49,18 +66,37 @@ export function createInsights(config: CommerceConfig, plainFetch: typeof fetch,
     if (!consent.granted)
       return;
 
-    const parameters: Record<string, ReadonlyArray<string> | string> = { ...targets, ...deviceParams(win), ...consent.params };
+    const context: Record<string, ReadonlyArray<string> | string> = {};
+    if (state.cartSkus.length > 0)
+      context[codes.cartSkus] = state.cartSkus;
+    if (state.customerGroup)
+      context[codes.customerGroup] = state.customerGroup;
+
+    const parameters: Record<string, ReadonlyArray<string> | string> = {
+      ...getTargets(config),
+      ...context,
+      ...targets,
+      ...deviceParams(win),
+      ...consent.params,
+    };
     if (state.identity && identityAllowed(win))
       parameters[codes.identity] = state.identity;
 
-    const url = buildAdRequestUrl({
+    const request = buildAdPostRequest({
       account: config.account,
       host: config.host,
       location: insightsLocation,
       slots: [{ format: insightsFormat }],
       parameters,
     });
-    plainFetch(url, { keepalive: true, credentials: 'omit' }).catch(() => {});
+    plainFetch(request.url, {
+      method: 'POST',
+      body: request.body,
+      // eslint-disable-next-line ts/naming-convention
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      credentials: 'omit',
+    }).catch(() => {});
   }
 
   return {
@@ -70,14 +106,20 @@ export function createInsights(config: CommerceConfig, plainFetch: typeof fetch,
     set identity(value: string | undefined) {
       state.identity = value;
     },
+    setContext(context: InsightsContext): void {
+      state.cartSkus = Array.isArray(context?.cartSkus) ? [...new Set(context.cartSkus.filter(isSku))].slice(0, maxCartSkus) : [];
+      state.customerGroup = typeof context?.customerGroup === 'string' && context.customerGroup.trim() !== ''
+        ? context.customerGroup.trim().slice(0, maxCustomerGroupLength)
+        : undefined;
+    },
     async pageView(): Promise<void> {
-      await send(getTargets(config));
+      await send({});
     },
     track(event: InsightsEvent, skus: ReadonlyArray<unknown> | string = []): void {
       if (!insightsEvents.includes(event))
         return;
 
-      const base = { [codes.pageType]: config.pageType, [codes.event]: event };
+      const base = { [codes.event]: event };
       const sendEvent = (targets: Record<string, string>): void => {
         send({ ...base, ...targets }).catch(() => {});
       };

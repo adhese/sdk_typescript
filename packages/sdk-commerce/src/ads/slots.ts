@@ -11,7 +11,7 @@ export type SlotType = 'display' | 'native' | 'sponsored';
 export type SlotHost = {
   plugins: {
     stackSlots: {
-      addSlot(slot: Omit<AdheseSlotOptions, 'location' | 'context' | 'type' | 'renderMode' | 'pluginOptions' | 'width' | 'height'> & { maxAds: number }): unknown;
+      addSlot(slot: Omit<AdheseSlotOptions, 'location' | 'context' | 'type' | 'renderMode' | 'pluginOptions' | 'width' | 'height'> & { maxAds: number; requestType?: 'GET' | 'POST' }): unknown;
     };
   };
   addSlot(slot: Omit<AdheseSlotOptions, 'location' | 'context'>): unknown;
@@ -143,6 +143,8 @@ export function addSponsoredSlot(
     slot: element.dataset.slot,
     containingElement: element,
     maxAds,
+    // GET unless the config asks for POST: the stack endpoint has to accept it first.
+    ...(config.requestType === 'POST' ? { requestType: 'POST' as const } : {}),
     ...lazyOptions(element),
     setup(_context, { onBeforeRender, onEmpty }) {
       onEmpty(() => {

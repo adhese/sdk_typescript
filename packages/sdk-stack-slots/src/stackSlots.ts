@@ -9,6 +9,12 @@ export type AdheseStackSlotsSlotOptions = {
    * The maximum number of ads to request within a stack
    */
   maxAds?: number;
+  /**
+   * How the stack is requested. `GET` (default) puts the targets in the path of `/m/stack/sl<slot>/<targets>`. `POST` sends
+   * them in a JSON body, `{ slots: [{ slotname }], parameters }`, to `/m/stack/sl<slot>`. Only use `POST` once the ad
+   * server accepts it on the stack endpoint.
+   */
+  requestType?: 'GET' | 'POST';
 };
 
 export const stackSlotsPlugin: AdhesePlugin<{
@@ -20,7 +26,7 @@ export const stackSlotsPlugin: AdhesePlugin<{
   /**
    * Add a stack slot
    */
-  addSlot(slot: Omit<AdheseSlotOptions, 'location' | 'context' | 'type' | 'renderMode' | 'pluginOptions' | 'width' | 'height'> & { maxAds: number }): Readonly<AdheseSlot>;
+  addSlot(slot: Omit<AdheseSlotOptions, 'location' | 'context' | 'type' | 'renderMode' | 'pluginOptions' | 'width' | 'height'> & { maxAds: number; requestType?: 'GET' | 'POST' }): Readonly<AdheseSlot>;
 }> = (context, plugin) => {
   const logger = useLogger({
     scope: `${name}@${version}`,
@@ -45,12 +51,13 @@ export const stackSlotsPlugin: AdhesePlugin<{
           if (!slotContext.value)
             return ad;
 
-          const stackSlotsOptions = slotContext.value.pluginOptions?.stackSlots as Partial<{
-            maxAds: number;
-          }> | undefined;
+          const stackSlotsOptions = slotContext.value.pluginOptions?.stackSlots as Partial<AdheseStackSlotsSlotOptions> | undefined;
 
-          const parameterString = [...context.parameters.entries(), ...slotContext.value.parameters].map(([key, value]) => `${key}${value.toString()}`).join('/');
-          const endpoint = new URL(`${context.options.host}/m/stack/sl${slotContext.value?.name}/${parameterString}`);
+          const parameters = [...context.parameters.entries(), ...slotContext.value.parameters];
+          const isPost = stackSlotsOptions?.requestType === 'POST';
+          const endpoint = isPost
+            ? new URL(`${context.options.host}/m/stack/sl${slotContext.value?.name}`)
+            : new URL(`${context.options.host}/m/stack/sl${slotContext.value?.name}/${parameters.map(([key, value]) => `${key}${value.toString()}`).join('/')}`);
 
           if (stackSlotsOptions?.maxAds)
             endpoint.searchParams.set('max_ads', stackSlotsOptions.maxAds.toString());
@@ -58,10 +65,20 @@ export const stackSlotsPlugin: AdhesePlugin<{
           try {
             const [response, schema] = await Promise.all([
               fetch(endpoint.toString(), {
-                method: 'GET',
+                method: isPost ? 'POST' : 'GET',
                 headers: {
                   accept: 'application/json',
+                  // eslint-disable-next-line ts/naming-convention
+                  ...(isPost ? { 'Content-Type': 'application/json' } : {}),
                 },
+                ...(isPost
+                  ? {
+                      body: JSON.stringify({
+                        slots: [{ slotname: slotContext.value?.name }],
+                        parameters: Object.fromEntries(parameters),
+                      }),
+                    }
+                  : {}),
               }),
               import('./stackSlots.schema').then(module => module.stackSlotsSchema),
             ]);
@@ -119,6 +136,7 @@ export const stackSlotsPlugin: AdhesePlugin<{
 
   function addSlot({
     maxAds,
+    requestType,
     ...slot
   }: Omit<AdheseSlotOptions, 'location' | 'context' | 'type' | 'renderMode' | 'pluginOptions'> & AdheseStackSlotsSlotOptions): Readonly<AdheseSlot> {
     if (!context.addSlot)
@@ -130,6 +148,7 @@ export const stackSlotsPlugin: AdhesePlugin<{
       pluginOptions: {
         stackSlots: {
           maxAds,
+          requestType,
         } satisfies AdheseStackSlotsSlotOptions,
       },
     });

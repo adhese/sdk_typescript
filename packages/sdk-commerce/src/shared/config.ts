@@ -34,6 +34,11 @@ export type SponsoredConfig = {
    * Module endpoint that returns the storefront's own product markup per catalog ID. Without it tiles are built from GraphQL.
    */
   tilesUrl?: string;
+  /**
+   * How the sponsored stack is requested: `GET` (default, targets in the path of `/m/stack/...`) or `POST` (JSON body).
+   * Switch to `POST` only when the ad server accepts it on the stack endpoint.
+   */
+  requestType?: 'GET' | 'POST';
 };
 
 export type CommerceConfig = {
@@ -80,7 +85,7 @@ export type CommerceConfig = {
   sponsored?: Partial<SponsoredConfig>;
   sku?: string;
   /**
-   * 2-letter target codes in the Adhese tenant. Placeholder defaults until the test tenant defines them.
+   * 2-letter target codes in the Adhese tenant. The defaults are agreed with Adhese and part of the default tenant setup.
    */
   targetCodes?: Partial<TargetCodes>;
 };

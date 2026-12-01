@@ -30,6 +30,34 @@ export function buildAdRequestUrl({ account, host, location, slots, parameters =
   return `${base}/json${slotPart}${parameterPart}`;
 }
 
+export type AdPostRequest = {
+  url: string;
+  body: string;
+};
+
+/**
+ * Build the Adhese POST ad request the SDK sends with `requestType: 'POST'`: `<host>/json` with a JSON body
+ * `{ slots: [{ slotname: '<location>-<format>' }], parameters: { <key>: <value>|[<value>] } }`. Same value
+ * normalisation and the same 2-character key rule as the GET request.
+ */
+export function buildAdPostRequest({ account, host, location, slots, parameters = {} }: AdRequestOptions): AdPostRequest {
+  const base = (host ?? `https://ads-${account}.adhese.com`).replace(/\/+$/, '');
+  const normalised: Record<string, ReadonlyArray<string> | string> = {};
+  for (const [key, value] of Object.entries(parameters)) {
+    if (key.length !== 2)
+      continue;
+    normalised[key] = typeof value === 'string' ? filterSpecialChars(value) : value.map(filterSpecialChars);
+  }
+
+  return {
+    url: `${base}/json`,
+    body: JSON.stringify({
+      slots: slots.map(({ format }) => ({ slotname: `${location}-${format}` })),
+      parameters: normalised,
+    }),
+  };
+}
+
 /**
  * Device type with the SDK's default breakpoints (phone, tablet, desktop), sent as both `dt` and `br`.
  */
