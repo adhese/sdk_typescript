@@ -1,4 +1,5 @@
 import { generateName } from '@adhese/sdk-shared';
+import { requestPreviews } from './requestAds/requestAds.preview';
 import { type AdheseAd, parseResponse } from './requestAds/requestAds.schema';
 import { parseParameters } from './requestAds/requestAds.utils';
 
@@ -27,6 +28,16 @@ type FetchAdsOptionsBase = {
    * Set to 0 or undefined for no timeout.
    */
   timeout?: number;
+  /**
+   * The URL of the incoming page request. When it contains `adhesePreviewCreativeId` parameters, the matching preview
+   * creatives replace the ads of the slots with the same format, like the client SDK does.
+   */
+  url?: string | URL;
+  /**
+   * The host to request preview creatives from.
+   * @default `https://${account}.preview.adhese.eu`
+   */
+  previewHost?: string;
 };
 
 type FetchAdsOptionsPost = FetchAdsOptionsBase & {
@@ -102,6 +113,25 @@ async function fetchWithGet(
 }
 
 /**
+ * Replace the ad of every requested slot with the preview creative of the same format, like `requestAds` does on the
+ * client. Slots without a matching preview keep their regular ad.
+ */
+function mergePreviews(
+  options: FetchAdsOptions,
+  ads: ReadonlyArray<AdheseAd>,
+  previews: ReadonlyArray<AdheseAd>,
+): ReadonlyArray<AdheseAd> {
+  return options.slots.flatMap((slot) => {
+    const slotName = generateName(options.location, slot.format, slot.slot);
+    const ad = ads.find(item => item.slotName === slotName);
+    const preview = previews.find(item => item.adType === slot.format);
+    const baseAd = preview ?? ad;
+
+    return baseAd ? [{ ...baseAd, slotName }] : [];
+  });
+}
+
+/**
  * Fetch ads from the Adhese API. This function can be used on the server (Node.js)
  * to pre-fetch ad data for SSR/hydration.
  *
@@ -135,10 +165,17 @@ export async function fetchAds(
   }
 
   try {
-    const response
-      = options.requestType === 'GET'
-        ? await fetchWithGet(options, signal)
-        : await fetchWithPost(options, signal);
+    const [response, previews] = await Promise.all([
+      options.requestType === 'GET'
+        ? fetchWithGet(options, signal)
+        : fetchWithPost(options, signal),
+      options.url
+        ? requestPreviews(
+            options.previewHost ?? `https://${options.account}.preview.adhese.eu`,
+            { url: options.url, signal },
+          )
+        : [],
+    ]);
 
     if (!response.ok) {
       throw new Error(
@@ -147,7 +184,12 @@ export async function fetchAds(
     }
 
     const data = await response.json();
-    return parseResponse(data);
+    const ads = parseResponse(data);
+
+    if (previews.length === 0)
+      return ads;
+
+    return mergePreviews(options, ads, previews);
   }
   catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {

@@ -1,12 +1,24 @@
 import type { AdheseAd } from './requestAds.schema';
 import { logger } from '../logger/logger';
 
+export type RequestPreviewsOptions = {
+  /**
+   * The URL to detect preview objects in. Defaults to the current page URL, so it has to be passed when there is no
+   * `window`, like on the server.
+   */
+  url?: string | URL;
+  signal?: AbortSignal;
+};
+
 /**
  * Request preview ads for the given account. This function will only return items when there are preview objects in the
  * URL detected.
  */
-export async function requestPreviews(previewHost: string): Promise<ReadonlyArray<AdheseAd>> {
-  const previewObjects = getPreviewObjects();
+export async function requestPreviews(
+  previewHost: string,
+  { url = window.location.href, signal }: RequestPreviewsOptions = {},
+): Promise<ReadonlyArray<AdheseAd>> {
+  const previewObjects = getPreviewObjects(url);
   const [list, parseResponse] = await Promise.all([
     Promise.allSettled(previewObjects
       .filter(previewObject => 'adhesePreviewCreativeId' in previewObject)
@@ -22,6 +34,7 @@ export async function requestPreviews(previewHost: string): Promise<ReadonlyArra
           headers: {
             accept: 'application/json',
           },
+          signal,
         });
 
         if (!response.ok)
@@ -46,8 +59,8 @@ export async function requestPreviews(previewHost: string): Promise<ReadonlyArra
     })))) as ReadonlyArray<AdheseAd>;
 }
 
-function getPreviewObjects(): ReadonlyArray<Record<string, string>> {
-  const currentUrl = new URL(window.location.href);
+function getPreviewObjects(url: string | URL): ReadonlyArray<Record<string, string>> {
+  const currentUrl = new URL(url);
 
   const previewObjects: Array<Record<string, string>> = [];
   let currentObject: Record<string, string> = {};
